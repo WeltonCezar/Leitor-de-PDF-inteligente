@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Leitor Inteligente de PDF</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        /* [TÍTULO: Estilo da Tela Toda] */
+        body { display: flex; font-family: Arial, sans-serif; margin: 0; height: 100vh; } /* Tira margens, define a fonte e faz a tela usar todo o espaço vertical com flexbox */
+        /* [TÍTULO: Estilo do Menu Lateral] */
+        #lateral { width: 350px; padding: 20px; background: #f4f4f4; overflow-y: auto; border-right: 1px solid #ccc; } /* Aumentei um pouco a largura para caber o botão de cópia confortável */
+        /* [TÍTULO: Estilo da Área Principal] */
+        #principal { flex: 1; padding: 20px; position: relative; overflow-y: auto; display: flex; flex-direction: column; align-items: center; background-color: #e9e9e9; } /* Área cinza ao fundo para destacar as folhas brancas do PDF */
+        /* [TÍTULO: Estilo do Contêiner Flexível de Páginas] */
+        #pdf-container { display: flex; flex-direction: column; gap: 20px; width: 100%; align-items: center; margin-top: 20px; } /* Agora é uma coluna que empilha várias páginas com um espaço (gap) entre elas */
+        /* [TÍTULO: Estilo da Folha Individual do PDF] */
+        .pagina-wrapper { position: relative; border: 1px solid #000; box-shadow: 2px 5px 15px rgba(0,0,0,0.3); background-color: white; } /* Cada página gerada terá sua própria moldura, sombra e fundo branco */
+        /* [TÍTULO: Estilo da Linha Azul] */
+        .destaque { position: absolute; border: 2px solid blue; background-color: rgba(0, 0, 255, 0.2); pointer-events: none; } /* Cria o quadrado azul transparente flutuante que marcará o trecho achado */
+        /* [TÍTULO: Estilo da Lista de Resultados] */
+        .item-resultado { padding: 10px; border-bottom: 1px solid #ddd; display: flex; flex-direction: column; gap: 8px; } /* Ajustado para organizar o texto e o botão em coluna */
+        /* [TÍTULO: Estilo do Bloco Clicável do Trecho] */
+        .texto-clicavel { cursor: pointer; padding: 5px; border-radius: 4px; } /* Cria uma área clicável em volta do texto para chamar a página */
+        /* [TÍTULO: Efeito Hover no Texto] */
+        .texto-clicavel:hover { background-color: #dcdcdc; } /* Muda de cor ao passar o mouse indicando que é clicável */
+        /* [TÍTULO: Estilo do Botão de Copiar] */
+        .btn-copiar { align-self: flex-start; background-color: #4CAF50; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; } /* Cria um botão verde bonito e pequeno alinhado à esquerda */
+        /* [TÍTULO: Efeito Hover do Botão de Copiar] */
+        .btn-copiar:hover { background-color: #45a049; } /* Escurece o botão verde ao passar o mouse */
+    </style>
+</head>
+<body>
+    <div id="lateral">
+        <h3>Controles de Busca</h3>
+        <input type="file" id="arquivo-pdf" accept="application/pdf" style="margin-bottom: 10px; width: 100%;">
+        <input type="text" id="termo-busca" placeholder="Digite a palavra chave..." style="margin-bottom: 10px; width: 100%; padding: 5px;">
+        <button onclick="fazerBusca()" style="width: 100%; padding: 8px; cursor: pointer;">Buscar e Analisar</button>
+        <h4>Trechos Encontrados:</h4>
+        <div id="lista-resultados"></div>
+    </div>
+    <div id="principal">
+        <h2>Visualizador de Contexto</h2>
+        <div id="pdf-container">
+        </div>
+    </div>
+    <script>
+        // [TÍTULO: Configuração de Desempenho do PDF.js]
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js'; // Conecta o PDF.js ao seu 'trabalhador' secundário para não travar a tela durante leituras pesadas
+        
+        // [TÍTULO: Memória do Documento Aberto]
+        let documentoAtual = null; // Variável global criada vazia, que vai guardar os dados brutos do arquivo PDF lido
+        
+        // [TÍTULO: Função Assíncrona de Comunicação]
+        async function fazerBusca() { // Função acionada pelo botão de busca
+            // [TÍTULO: Captura do Elemento Arquivo]
+            const inputArquivo = document.getElementById('arquivo-pdf'); // Pega o arquivo
+            // [TÍTULO: Captura do Elemento Termo]
+            const inputTermo = document.getElementById('termo-busca'); // Pega o texto
+            
+            // [TÍTULO: Validação de Arquivo]
+            if (inputArquivo.files.length === 0) { alert('Por favor, selecione um arquivo PDF primeiro.'); return; } // Verifica e alerta
+            // [TÍTULO: Validação de Texto]
+            if (!inputTermo.value) { alert('Por favor, digite uma palavra para buscar.'); return; } // Verifica e alerta
+
+            // [TÍTULO: Criação do Pacote]
+            const formData = new FormData(); // Cria malote de envio
+            // [TÍTULO: Inclusão do Arquivo]
+            formData.append('pdf_file', inputArquivo.files[0]); // Anexa o PDF
+            // [TÍTULO: Inclusão do Texto]
+            formData.append('termo', inputTermo.value); // Anexa a palavra
+
+            // [TÍTULO: Aviso de Carregamento]
+            document.getElementById('lista-resultados').innerHTML = '<p>Analisando o documento...</p>'; // Mostra mensagem enquanto o Python pensa
+
+            // [TÍTULO: Envio da Requisição]
+            const resposta = await fetch('/buscar', { method: 'POST', body: formData }); // Manda pro Python
+            // [TÍTULO: Conversão da Resposta]
+            const dados = await resposta.json(); // Transforma em JSON
+            
+            // [TÍTULO: Abertura Visual do Arquivo]
+            carregarPDFParaExibicao(inputArquivo.files[0]); // Lê o arquivo físico na memória da tela
+
+            // [TÍTULO: Injeção dos Resultados]
+            mostrarResultados(dados.resultados); // Envia os dados para desenhar o menu esquerdo
+            // [TÍTULO: Fim da Função fazaerBusca]
+        } // Encerra o bloco principal
+
+        // [TÍTULO: Função de Geração da Barra Lateral]
+        function mostrarResultados(resultados) { // Inicia a construção da lista
+            // [TÍTULO: Captura da Caixa Lista]
+            const divLista = document.getElementById('lista-resultados'); // Pega o contêiner vazio
+            // [TÍTULO: Limpeza Prévia]
+            divLista.innerHTML = ''; // Limpa resultados anteriores
+            
+            // [TÍTULO: Verificação de Achados Vazios]
+            if(resultados.length === 0){ divLista.innerHTML = '<p>Nenhum trecho exato encontrado.</p>'; return; } // Se o Python não achou nada, avisa a tela
+
+            // [TÍTULO: Laço de Construção de Itens]
+            resultados.forEach(item => { // Loop para cada achado
+                // [TÍTULO: Criação do Contêiner do Item]
+                const divItem = document.createElement('div'); // Cria o bloco geral do resultado
+                // [TÍTULO: Atribuição de Design Geral]
+                divItem.className = 'item-resultado'; // Aplica CSS
+                
+                // [TÍTULO: Criação da Área Clicável de Texto]
+                const divTexto = document.createElement('div'); // Cria o bloco que contém apenas o texto explicativo
+                // [TÍTULO: Atribuição de Design Clicável]
+                divTexto.className = 'texto-clicavel'; // Aplica o efeito visual de clique
+                // [TÍTULO: Preenchimento do Texto]
+                divTexto.innerHTML = `<strong>Trecho ${item.trecho_num} (Página ${item.pagina})</strong><br><small>${item.contexto}</small>`; // Injeta os dados da página e contexto
+                // [TÍTULO: Definição da Ação de Desenho]
+                divTexto.onclick = () => renderizarContextoMultiplo(item.pagina, item.coordenadas); // Aciona a nova função de desenhar múltiplas páginas ao clicar no texto
+                
+                // [TÍTULO: Criação do Botão de Cópia]
+                const btnCopiar = document.createElement('button'); // Cria a tag button
+                // [TÍTULO: Atribuição de Design do Botão]
+                btnCopiar.className = 'btn-copiar'; // Aplica a cor verde e o tamanho
+                // [TÍTULO: Texto Inicial do Botão]
+                btnCopiar.innerText = '📋 Copiar Trecho'; // Define o que está escrito no botão
+                
+                // [TÍTULO: Lógica de Clique para Copiar]
+                btnCopiar.onclick = () => { // O que acontece ao clicar em copiar
+                    // [TÍTULO: Comando do Sistema Operacional]
+                    navigator.clipboard.writeText(item.contexto); // Joga o texto extraído para a área de transferência do Windows/Mac (o Ctrl+C)
+                    // [TÍTULO: Mudança de Status Visual]
+                    btnCopiar.innerText = '✅ Copiado!'; // Muda o botão para mostrar que deu certo
+                    // [TÍTULO: Retorno ao Status Original]
+                    setTimeout(() => btnCopiar.innerText = '📋 Copiar Trecho', 2000); // Depois de 2 segundos, o botão volta ao normal
+                // [TÍTULO: Fim da Lógica de Cópia]
+                }; // Encerra a função do botão
+
+                // [TÍTULO: Inserção do Texto na Lista]
+                divItem.appendChild(divTexto); // Coloca o texto dentro do bloco geral
+                // [TÍTULO: Inserção do Botão na Lista]
+                divItem.appendChild(btnCopiar); // Coloca o botão embaixo do texto
+                // [TÍTULO: Inserção do Bloco na Tela]
+                divLista.appendChild(divItem); // Renderiza tudo no menu esquerdo
+            // [TÍTULO: Fim do Laço]
+            }); // Encerra a repetição
+        // [TÍTULO: Fim da Função mostrarResultados]
+        } // Encerra bloco
+
+        // [TÍTULO: Função Leitora para PDF.js]
+        function carregarPDFParaExibicao(arquivo) { // Pega o arquivo do disco local
+            // [TÍTULO: Inicialização do Leitor]
+            const leitor = new FileReader(); // Prepara leitor
+            // [TÍTULO: Evento Pós-Leitura]
+            leitor.onload = function(evento) { // Quando acabar de ler os bytes
+                // [TÍTULO: Conversão de Matriz]
+                const typedarray = new Uint8Array(evento.target.result); // Formato exigido
+                // [TÍTULO: Entrega ao Render]
+                pdfjsLib.getDocument(typedarray).promise.then(pdf => { // Processa as páginas
+                    // [TÍTULO: Salvamento do Mestre]
+                    documentoAtual = pdf; // Grava o documento limpo
+                // [TÍTULO: Fim da Entrega]
+                }); // Fim da promessa
+            // [TÍTULO: Fim do Evento]
+            }; // Finaliza
+            // [TÍTULO: Disparo Físico]
+            leitor.readAsArrayBuffer(arquivo); // Ativa comando
+        // [TÍTULO: Fim da Função de Carregamento]
+        } // Encerra bloco
+
+        // [TÍTULO: Nova Função Assíncrona de Rolagem (Contexto Múltiplo)]
+        async function renderizarContextoMultiplo(numeroPaginaCentral, coordenadasPython) { // Recebe a página alvo e pinta a anterior e a próxima também
+            // [TÍTULO: Captura da Caixa Empilhadora]
+            const container = document.getElementById('pdf-container'); // Pega o local onde as páginas ficarão
+            // [TÍTULO: Limpeza de Pinturas Anteriores]
+            container.innerHTML = ''; // Zera a tela central para a nova visualização
+            
+            // [TÍTULO: Cálculo da Página de Início]
+            const paginaInicio = Math.max(1, numeroPaginaCentral - 1); // Define que começa na página anterior, mas usa matemática para impedir de tentar ler a página 0
+            // [TÍTULO: Cálculo da Página Final]
+            const paginaFim = Math.min(documentoAtual.numPages, numeroPaginaCentral + 1); // Define que termina na próxima página, impedindo de ultrapassar a última página do PDF
+
+            // [TÍTULO: Laço de Renderização de Páginas]
+            for (let i = paginaInicio; i <= paginaFim; i++) { // Roda o ciclo para criar a página anterior, a central e a próxima
+                
+                // [TÍTULO: Extração da Página Atual do Laço]
+                const pagina = await documentoAtual.getPage(i); // Extrai os visuais da página 'i'
+                // [TÍTULO: Fator de Escala Visual]
+                const viewport = pagina.getViewport({ scale: 1.5 }); // Aumenta o tamanho em 150%
+
+                // [TÍTULO: Criação do Envelope da Página]
+                const wrapper = document.createElement('div'); // Cria um bloquinho HTML em branco
+                // [TÍTULO: Atribuição de Design ao Envelope]
+                wrapper.className = 'pagina-wrapper'; // Dá a esse bloquinho uma borda, sombra e fundo branco
+                // [TÍTULO: Calibração de Largura do Envelope]
+                wrapper.style.width = `${viewport.width}px`; // Ajusta o envelope para abraçar perfeitamente a página ampliada
+                // [TÍTULO: Calibração de Altura do Envelope]
+                wrapper.style.height = `${viewport.height}px`; // Ajusta a altura
+                
+                // [TÍTULO: Criação da Tela de Pintura (Canvas)]
+                const canvas = document.createElement('canvas'); // Cria o papel onde o PDF.js vai desenhar a imagem
+                // [TÍTULO: Determinação do Instrumento]
+                const contexto2d = canvas.getContext('2d'); // Define pincel
+                // [TÍTULO: Ajuste Físico do Canvas]
+                canvas.width = viewport.width; canvas.height = viewport.height; // Iguala dimensões
+                
+                // [TÍTULO: Inserção do Canvas no Envelope]
+                wrapper.appendChild(canvas); // Prega o quadro branco no envelope da página
+
+                // [TÍTULO: Criação da Camada Transparente]
+                const camadaDestaque = document.createElement('div'); // Cria o vidro transparente por cima do canvas
+                // [TÍTULO: Configuração Física da Camada]
+                camadaDestaque.style.position = 'absolute'; camadaDestaque.style.top = '0'; camadaDestaque.style.left = '0'; camadaDestaque.style.width = '100%'; camadaDestaque.style.height = '100%'; // Estica o vidro até as bordas
+                // [TÍTULO: Inserção da Camada no Envelope]
+                wrapper.appendChild(camadaDestaque); // Prega o vidro transparente por cima do desenho
+
+                // [TÍTULO: Ordem de Rasterização]
+                await pagina.render({ canvasContext: contexto2d, viewport: viewport }).promise; // Pinta pixel por pixel a folha do PDF
+
+                // [TÍTULO: Verificação do Alvo Principal]
+                if (i === numeroPaginaCentral) { // Se a página que está sendo desenhada agora for a que o Python achou o texto
+                    // [TÍTULO: Conversão de Coordenadas com Zoom]
+                    const x0 = coordenadasPython[0] * 1.5; const y0 = coordenadasPython[1] * 1.5; // Aplica matemática de correção baseada no zoom de 150%
+                    const x1 = coordenadasPython[2] * 1.5; const y1 = coordenadasPython[3] * 1.5; // Eixos finais
+
+                    // [TÍTULO: Construção da Marcação Azul]
+                    const marca = document.createElement('div'); // Cria o quadrado
+                    // [TÍTULO: Ligação Visual da Marcação]
+                    marca.className = 'destaque'; // Puxa o CSS azul transparente
+                    // [TÍTULO: Injeção Matemática das Dimensões]
+                    marca.style.left = `${x0}px`; marca.style.top = `${y0}px`; marca.style.width = `${x1 - x0}px`; marca.style.height = `${y1 - y0}px`; // Posiciona exatamente
+                    
+                    // [TÍTULO: Carimbagem Final do Destaque]
+                    camadaDestaque.appendChild(marca); // Cola o quadrado azul apenas no vidro transparente da página certa
+                // [TÍTULO: Fim da Verificação de Alvo]
+                } // Encerra o sub-bloco
+
+                // [TÍTULO: Fixação do Envelope Finalizado na Tela]
+                container.appendChild(wrapper); // Pega todo o bloco montado (Desenho + Vidro + Marcação) e joga na coluna da tela central
+            // [TÍTULO: Fim do Laço de Renderização]
+            } // Encerra o loop e parte para a próxima página vizinha
+
+            // [TÍTULO: Centralização Automática da Visão]
+            setTimeout(() => { // Aguarda um pequeno instante (100ms) para garantir que a tela já engoliu os desenhos pesados
+                // [TÍTULO: Captura do Envelope Alvo]
+                const envelopesGerados = container.getElementsByClassName('pagina-wrapper'); // Junta todas as páginas criadas no laço
+                // [TÍTULO: Cálculo da Posição Central]
+                let indiceCentral = 0; // Prepara a variável
+                // [TÍTULO: Lógica Matemática de Centralização]
+                if (envelopesGerados.length === 3) indiceCentral = 1; // Se gerou 3 folhas, a do meio é o índice 1. Se gerou só 2 (porque era a folha 1, por exemplo), vai manter no índice 0
+                // [TÍTULO: Disparo do Scroll Automático]
+                envelopesGerados[indiceCentral].scrollIntoView({ behavior: 'smooth', block: 'center' }); // Dá a ordem para o painel principal rolar suavemente até deixar a folha marcada com azul no meio da sua tela
+            // [TÍTULO: Fim do Gatilho de Tempo]
+            }, 100); // Fim do atraso de renderização
+
+        // [TÍTULO: Fim da Função de Renderização Múltipla]
+        } // Encerra a funcionalidade visual principal
+        
+    // [TÍTULO: Fim do Bloco de Inteligência Front-end]
+    </script>
+</body>
+</html>
