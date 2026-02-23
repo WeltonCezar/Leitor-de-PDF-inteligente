@@ -1,0 +1,10 @@
+# [TÍTULO: Ignorar Arquivos Temporários do Python]
+__pycache__/ # Impede o envio da pasta oculta que o Python cria para acelerar a leitura (cache)
+
+# [TÍTULO: Ignorar Ambientes Virtuais]
+venv/ # Barra o envio da pasta do ambiente virtual local, pois ela é muito pesada e cada PC deve ter a sua
+env/ # Barra outras nomenclaturas comuns de ambientes virtuais
+
+# [TÍTULO: Ignorar Arquivos do Sistema Operacional]
+.DS_Store # Ignora os arquivos de indexação ocultos gerados pelo Mac
+Thumbs.db # Ignora os arquivos de cache de miniaturas gerados pelo Windows
